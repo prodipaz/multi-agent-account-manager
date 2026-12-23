@@ -16287,6 +16287,12 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
       `
       : "";
 
+  const directAcc = snapshot?.accounts.find(
+    (a) => a.providerId === cfg.providerId && a.uuid === cfg.uuid
+  );
+  const netHudHtml =
+    snapshot && directAcc ? renderRealtimeNetHudHtml(snapshot, directAcc) : "";
+
   const headerHtml =
     !isMobile && !cfg.isModal
       ? `
@@ -16297,6 +16303,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
           <span class="cue-direct-name">${escapeHtml(cfg.displayName)}</span>
           ${cfg.modeSegHtml ?? cfg.badgeHtml}
           ${cfg.quotaPillHtml ?? ""}
+          ${netHudHtml}
         </div>
         <div class="group-header-actions cue-direct-actions">
           <button id="direct-search-toggle-btn" class="btn ${directSearchOpen ? "primary" : ""}" type="button" title="${tHtml("搜索当前对话")}">${ICON_SEARCH}</button>
@@ -16320,6 +16327,7 @@ function renderDirectChatShell(state: ManagerSnapshot, cfg: DirectShellConfig): 
               ${cfg.modeSegHtml ?? cfg.badgeHtml}
             </div>
             ${cfg.quotaPillHtml ? `<div class="cue-direct-sub">${cfg.quotaPillHtml}</div>` : cfg.subHtml ? `<div class="cue-direct-sub">${cfg.subHtml}</div>` : ""}
+            ${netHudHtml ? `<div class="cue-direct-sub">${netHudHtml}</div>` : ""}
           </div>
         </div>
         <div class="group-header-actions cue-direct-actions wx-mob-hdr-ops">
