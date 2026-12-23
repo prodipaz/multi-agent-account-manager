@@ -32251,7 +32251,7 @@ async function bootstrap(): Promise<void> {
   }, 30 * 60 * 1000);
   window.setInterval(() => {
     lastWelfareFocusRefreshAt = Date.now();
-    void refreshWelfareData(false, true);
+    void refreshWelfareData(true, true);
   }, 5 * 60 * 1000);
   window.addEventListener("focus", () => {
     if (clearUnreadForActiveSelection(snapshot)) {
