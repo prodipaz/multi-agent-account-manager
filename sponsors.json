@@ -2,6 +2,9 @@
   "version": 3,
   "updatedAtMs": 1766492400000,
   "sponsors": {
+    "enabled": true,
+    "entryText": "Sponsor",
+    "entryBadge": "Promo",
     "title": "Sponsor",
     "subtitle": "Informasi berikut disediakan oleh sponsor pihak ketiga.",
     "disclaimer": "Informasi berikut disediakan oleh sponsor pihak ketiga, tidak berafiliasi dengan Diehao ID.",
