@@ -14,6 +14,8 @@
 
 [Quick Start](#3-minute-quick-start) · [Features](#key-features) · [Screenshots](#screenshots) · [Download](#download--installation) · [Development](#local-development)
 
+> **Fork Differences (`prodipaz/multi-agent-account-manager`)**: Compared to upstream [`ldjx7/multi-agent-account-manager`](https://github.com/ldjx7/multi-agent-account-manager), this fork adds a **default Indonesian UI (`id`)**, **Proxy Pool / VLESS IP-based auto timezone (`auto` + Detect from IP)**, a **realtime WebView Exit IP & Applied Timezone HUD**, and an **automated upstream sync workflow** ([`.github/workflows/sync-upstream.yml`](.github/workflows/sync-upstream.yml)). See [README.id.md](README.id.md) for details.
+
 <!-- SPONSORS:START -->
 <!-- SPONSORS:END -->
 

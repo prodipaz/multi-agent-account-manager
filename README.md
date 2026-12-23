@@ -14,6 +14,8 @@
 
 [快速开始](#3-分钟快速开始) · [核心功能](#核心功能) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [本地开发](#本地开发)
 
+> **Fork 说明（`prodipaz/multi-agent-account-manager`）**：相比主仓库 [`ldjx7/multi-agent-account-manager`](https://github.com/ldjx7/multi-agent-account-manager)，本 Fork 新增了 **印尼语界面（默认）**、**代理池 / VLESS 节点 IP 自动识别与联动时区（`auto`）**、**WebView 顶部实时出口 IP 与生效时区 HUD**，以及 **每日自动同步主仓库更新的 GitHub Actions 工作流**（[查看印尼语说明](README.id.md)）。
+
 <!-- SPONSORS:START -->
 <!-- SPONSORS:END -->
 

@@ -16,6 +16,16 @@
 
 **Diehao** adalah workbench multi-akun AI lintas platform berbasis Tauri 2 (macOS / Windows / Android / iOS). Kelola banyak akun secara terisolasi dalam satu aplikasi, atur obrolan grup multi-AI, ikat IP keluar per akun melalui proxy/VLESS, dan sinkronkan antar perangkat desktop & seluler.
 
+## Perbedaan Fork Ini dengan Repo Utama (`ldjx7/multi-agent-account-manager`)
+
+| Aspek | Repo Utama (`upstream`) | Fork Ini (`prodipaz`) |
+| --- | --- | --- |
+| **Bahasa Antarmuka** | Hanya `简体中文` & `English` (default Mandarin/Inggris) | Ditambahkan **Bahasa Indonesia (`id`)** sebagai default (UI, error backend, tray desktop, & HTML awal), tetap bisa ganti ke `English` / `简体中文` |
+| **Timezone Pool Proxy / VLESS** | Hanya pilihan timezone statis (manual / mengikuti sistem) | Ditambahkan mode **`auto` (Ikuti Timezone IP Proxy / VLESS)** & tombol **Deteksi dari IP** (mendukung node VLESS/VMess/Trojan/SS via `sing-box` & proxy manual) |
+| **Pewarisan Timezone Akun** | Timezone pool hanya disalin saat akun pertama kali diikat | Akun terikat otomatis mewarisi & memperbarui timezone pool (termasuk mode `auto`) |
+| **HUD IP & Timezone Realtime** | Tidak tersedia di header WebView | Tersedia **HUD IP keluar & Timezone aktif** di header WebView, tersinkron langsung ke `Emulation.setTimezoneOverride` & `Intl.DateTimeFormat` (klik untuk refresh) |
+| **Sinkronisasi Update Upstream** | — | Dilengkapi GitHub Actions ([`sync-upstream.yml`](.github/workflows/sync-upstream.yml)) untuk auto-merge pembaruan dari repo utama tanpa menghapus fitur fork |
+
 ## Fitur Tambahan di Fork Ini
 
 - **Antarmuka Bahasa Indonesia (`id`)**: Seluruh UI, pengaturan, pesan backend, dan tray sistem telah diterjemahkan ke Bahasa Indonesia sebagai bahasa default (tetap dapat diganti ke English / 简体中文 di Pengaturan).
