@@ -76,8 +76,12 @@ import java.util.concurrent.atomic.AtomicLong
 class AccountWebActivity : AppCompatActivity() {
 
     private lateinit var headerTitleView: TextView
+    private lateinit var headerIpView: TextView
+    private lateinit var headerTzView: TextView
     private lateinit var backBtn: Button
     private lateinit var refreshBtn: Button
+    private val netProbeExecutor = Executors.newSingleThreadExecutor()
+    private val netProbeSeq = AtomicLong(0)
     private lateinit var closePopupBtn: Button
     private lateinit var mainWebContainer: FrameLayout
     private lateinit var loadingView: ProgressBar
@@ -1349,9 +1353,15 @@ class AccountWebActivity : AppCompatActivity() {
         }
 
         backBtn = Button(this).apply {
-            textSize = 13f
+            textSize = 16f
             isAllCaps = false
             setTextColor(btnTextColor)
+            setPadding(0, 0, 0, 0)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(36))
             if (dark) {
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#1E293B"))
@@ -1367,23 +1377,53 @@ class AccountWebActivity : AppCompatActivity() {
             }
         }
 
+        val ipColor = if (dark) Color.parseColor("#38BDF8") else Color.parseColor("#0284C7")
+        val tzColor = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#475569")
+
         headerTitleView = TextView(this).apply {
             setTextColor(titleColor)
-            textSize = 15f
+            textSize = 12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(10), 0, dp(10), 0)
+        }
+
+        headerIpView = TextView(this).apply {
+            setTextColor(ipColor)
+            textSize = 10.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        headerTzView = TextView(this).apply {
+            setTextColor(tzColor)
+            textSize = 10.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        val headerCenterCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 1f,
             )
+            addView(headerTitleView)
+            addView(headerIpView)
+            addView(headerTzView)
         }
 
         refreshBtn = Button(this).apply {
-            textSize = 13f
+            textSize = 16f
             isAllCaps = false
             setTextColor(btnTextColor)
+            setPadding(0, 0, 0, 0)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(36))
             if (dark) {
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#1E293B"))
@@ -1399,11 +1439,12 @@ class AccountWebActivity : AppCompatActivity() {
                         target.reload()
                     }
                 }
+                currentSpec?.let { refreshRealtimeNetworkHud(it) }
             }
         }
 
         topBar.addView(backBtn)
-        topBar.addView(headerTitleView)
+        topBar.addView(headerCenterCol)
         topBar.addView(refreshBtn)
 
         val contentFrame = FrameLayout(this).apply {
@@ -1639,12 +1680,15 @@ class AccountWebActivity : AppCompatActivity() {
         currentSpec = spec
         activeSessionGeneration.incrementAndGet()
         mainInputEnabled = false
-        backBtn.text = AccountSessionLanguage.text("← 账号", "← Accounts")
-        refreshBtn.text = AccountSessionLanguage.text("刷新", "Refresh")
+        backBtn.text = "←"
+        refreshBtn.text = "↻"
         closePopupBtn.text = AccountSessionLanguage.text("关闭认证", "Close")
         downloadOpenBtn.text = AccountSessionLanguage.text("打开", "Open")
         downloadDirBtn.text = AccountSessionLanguage.text("下载目录", "Downloads")
         headerTitleView.text = AccountSessionLanguage.text("正在核验会话…", "Verifying session…")
+        headerIpView.text = "IP: ..."
+        headerTzView.text = "TZ: ${spec.timezone?.takeIf { it.isNotBlank() } ?: java.util.TimeZone.getDefault().id}"
+        refreshRealtimeNetworkHud(spec)
         loadingView.visibility = View.VISIBLE
 
         val cached = if (canPark) RecentAccountPages.take(this, spec) else null
@@ -2144,6 +2188,8 @@ class AccountWebActivity : AppCompatActivity() {
         }
         val wv = mainWebView ?: return
         headerTitleView.text = AccountSessionLanguage.localizeTitle(title)
+        syncWebViewTimezoneDisplay(wv, spec)
+        refreshRealtimeNetworkHud(spec)
         loadingView.visibility = View.GONE
         wv.visibility = View.VISIBLE
         wv.isFocusable = true
@@ -2156,6 +2202,105 @@ class AccountWebActivity : AppCompatActivity() {
         identityProbeRunnable?.let { uiHandler.removeCallbacks(it) }
         identityProbeRunnable = null
         probeAwaitingConfirm = false
+    }
+
+    private fun syncWebViewTimezoneDisplay(wv: WebView?, spec: AndroidAccountSessionSpec) {
+        val fallbackTz = spec.timezone?.takeIf { it.isNotBlank() } ?: java.util.TimeZone.getDefault().id
+        if (wv == null) {
+            headerTzView.text = "TZ: $fallbackTz"
+            return
+        }
+        runCatching {
+            wv.evaluateJavascript(
+                "(() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })()"
+            ) { raw ->
+                val cleaned = raw?.trim()?.trim('"')?.takeIf { it.isNotBlank() && it != "null" }
+                headerTzView.text = "TZ: ${cleaned ?: fallbackTz}"
+            }
+        }.onFailure {
+            headerTzView.text = "TZ: $fallbackTz"
+        }
+    }
+
+    private fun buildJavaProxyFromSpec(rawProxyUrl: String?): Proxy {
+        val cleaned = rawProxyUrl?.trim().orEmpty()
+        if (cleaned.isEmpty()) return Proxy.NO_PROXY
+        return runCatching {
+            val uri = java.net.URI(cleaned)
+            val host = uri.host ?: return Proxy.NO_PROXY
+            val port = if (uri.port > 0) uri.port else return Proxy.NO_PROXY
+            val type = if (uri.scheme.orEmpty().startsWith("socks", ignoreCase = true)) {
+                Proxy.Type.SOCKS
+            } else {
+                Proxy.Type.HTTP
+            }
+            Proxy(type, InetSocketAddress(host, port))
+        }.getOrDefault(Proxy.NO_PROXY)
+    }
+
+    private fun refreshRealtimeNetworkHud(spec: AndroidAccountSessionSpec) {
+        syncWebViewTimezoneDisplay(mainWebView, spec)
+        val seq = netProbeSeq.incrementAndGet()
+        headerIpView.text = "IP: ..."
+        netProbeExecutor.execute {
+            val proxy = buildJavaProxyFromSpec(spec.proxyUrl)
+            var ipText: String? = null
+            var detectedTz: String? = null
+
+            fun fetchJson(urlStr: String): org.json.JSONObject? = runCatching {
+                val conn = (URL(urlStr).openConnection(proxy) as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "curl/8.7.1")
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        org.json.JSONObject(body)
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+
+            val info = fetchJson("https://ipinfo.io/json")
+            if (info != null) {
+                val ip = info.optString("ip").trim()
+                if (ip.isNotEmpty()) {
+                    val country = info.optString("country").trim()
+                    val city = info.optString("city").trim()
+                    val loc = listOf(country, city).filter { it.isNotEmpty() }.joinToString(" · ")
+                    ipText = if (loc.isNotEmpty()) "$ip ($loc)" else ip
+                    detectedTz = info.optString("timezone").trim().takeIf { it.isNotEmpty() }
+                }
+            }
+
+            if (ipText == null) {
+                val fallback = fetchJson("http://ip-api.com/json/?fields=status,query,countryCode,city,timezone")
+                if (fallback != null && fallback.optString("status") == "success") {
+                    val ip = fallback.optString("query").trim()
+                    if (ip.isNotEmpty()) {
+                        val country = fallback.optString("countryCode").trim()
+                        val city = fallback.optString("city").trim()
+                        val loc = listOf(country, city).filter { it.isNotEmpty() }.joinToString(" · ")
+                        ipText = if (loc.isNotEmpty()) "$ip ($loc)" else ip
+                        detectedTz = fallback.optString("timezone").trim().takeIf { it.isNotEmpty() }
+                    }
+                }
+            }
+
+            uiHandler.post {
+                if (isDestroyed || isFinishing || netProbeSeq.get() != seq) return@post
+                headerIpView.text = if (ipText != null) "IP: $ipText" else "IP: -"
+                val wv = mainWebView
+                if (wv != null) {
+                    syncWebViewTimezoneDisplay(wv, spec)
+                } else if (!detectedTz.isNullOrBlank() && spec.timezone.equals("auto", ignoreCase = true)) {
+                    headerTzView.text = "TZ: $detectedTz"
+                }
+            }
+        }
     }
 
     private data class ProbeData(
