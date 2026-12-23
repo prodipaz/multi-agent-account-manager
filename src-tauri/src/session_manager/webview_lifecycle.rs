@@ -3778,7 +3778,7 @@ impl SessionManager {
       uuid: account.uuid.clone(),
     };
 
-    let (spec, target_entry_url, resolved_mobile_proxy, desktop_bridge_script) = {
+    let (spec, target_entry_url, resolved_mobile_proxy, desktop_bridge_script, raw_tz) = {
       let mut locked = self.inner.lock().await;
       if self.current_seq.load(Ordering::SeqCst) != expected_seq {
         return Ok(Self::snapshot_from_locked(&locked));
