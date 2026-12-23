@@ -1457,6 +1457,7 @@ impl SessionManager {
     };
 
     let mut synced_to_webview = false;
+    #[cfg(desktop)]
     if let Some(ref tz) = applied_timezone {
       if let Some(wv_label) = self.account_webview_label(&key).await {
         if let Some(wv) = app.get_webview(&wv_label) {
@@ -1469,6 +1470,8 @@ impl SessionManager {
         }
       }
     }
+    #[cfg(not(desktop))]
+    let _ = app;
 
     Ok(AccountRealtimeNetworkInfo {
       exit_ip,
