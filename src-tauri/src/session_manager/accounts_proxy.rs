@@ -10,6 +10,26 @@ pub(super) struct DeferredWindowsCookieImport {
 
 pub(super) const DEFERRED_WINDOWS_COOKIES_FILE: &str = ".deferred-sync-cookies.json";
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyTimezoneDetectResult {
+  pub ip: String,
+  pub location: Option<String>,
+  pub timezone: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountRealtimeNetworkInfo {
+  pub exit_ip: Option<String>,
+  pub exit_location: Option<String>,
+  pub ip_timezone: Option<String>,
+  pub applied_timezone: Option<String>,
+  pub timezone_mode: String,
+  pub used_proxy: bool,
+  pub synced_to_webview: bool,
+}
+
 impl SessionManager {
   pub async fn select_provider(
     self: &Arc<Self>,
@@ -1009,11 +1029,20 @@ impl SessionManager {
             }
             changed = true;
             modified_fields = true;
-          } else if let Some(ref pinned_id) = acc.proxy_pool_node_id {
-            if !node_exists_in_pool(pinned_id) {
-              acc.proxy_pool_node_id = None;
-              changed = true;
-              modified_fields = true;
+          } else {
+            let prev_pool_tz = prev_pool.as_ref().and_then(|p| p.timezone.as_ref());
+            if acc.timezone.is_none() || (prev_pool_tz.is_some() && acc.timezone.as_ref() == prev_pool_tz) {
+              if acc.timezone != timezone {
+                acc.timezone = timezone.clone();
+                modified_fields = true;
+              }
+            }
+            if let Some(ref pinned_id) = acc.proxy_pool_node_id {
+              if !node_exists_in_pool(pinned_id) {
+                acc.proxy_pool_node_id = None;
+                changed = true;
+                modified_fields = true;
+              }
             }
           }
           if !changed && prev_dynamic_rotating.is_some_and(|prev| prev != dynamic_rotating) {
@@ -1347,6 +1376,183 @@ impl SessionManager {
     self.sync_singbox_runtime(app).await?;
     self.emit_snapshot(app, &snap);
     Ok(snap)
+  }
+
+  pub(super) fn raw_account_or_pool_timezone(
+    store: &AccountsStoreFile,
+    account: &AccountRecord,
+  ) -> Option<String> {
+    account.timezone.clone().or_else(|| {
+      account.proxy_pool_id.as_deref().and_then(|pid| {
+        store
+          .proxy_pools
+          .iter()
+          .find(|p| p.id == pid)
+          .and_then(|p| p.timezone.clone())
+      })
+    })
+  }
+
+  pub async fn get_account_realtime_network_info(
+    &self,
+    app: &AppHandle,
+    raw_provider: &str,
+    uuid: &str,
+  ) -> Result<AccountRealtimeNetworkInfo, String> {
+    let provider_id =
+      ProviderId::parse(raw_provider).ok_or_else(|| "无效的服务标识".to_string())?;
+    let key = AccountKey {
+      provider_id: provider_id.clone(),
+      uuid: uuid.to_string(),
+    };
+    let (proxy_url, raw_tz, timezone_mode) = {
+      let locked = self.inner.lock().await;
+      let account = locked
+        .store
+        .accounts
+        .iter()
+        .find(|a| a.provider_id == provider_id && a.uuid == uuid)
+        .ok_or_else(|| "账号不存在".to_string())?;
+      let proxy_url = Self::resolve_account_effective_proxy(&locked.store, account)?;
+      let pool_tz = account.proxy_pool_id.as_deref().and_then(|pid| {
+        locked
+          .store
+          .proxy_pools
+          .iter()
+          .find(|p| p.id == pid)
+          .and_then(|p| p.timezone.clone())
+      });
+      let (raw_tz, mode) = if let Some(ref tz) = account.timezone {
+        if tz.eq_ignore_ascii_case("auto") {
+          (Some("auto".to_string()), "auto")
+        } else {
+          (Some(tz.clone()), "manual")
+        }
+      } else if let Some(ref ptz) = pool_tz {
+        if ptz.eq_ignore_ascii_case("auto") {
+          (Some("auto".to_string()), "auto")
+        } else {
+          (Some(ptz.clone()), "pool")
+        }
+      } else {
+        (None, "system")
+      };
+      (proxy_url, raw_tz, mode.to_string())
+    };
+
+    let proxy_str = proxy_url.as_ref().map(|u| u.to_string()).unwrap_or_default();
+    let probe = platform::probe_proxy_exit_ip_with_timezone(&proxy_str).await;
+    let (exit_ip, exit_location, ip_timezone) = match probe {
+      Some((ip, loc, tz)) => (Some(ip), loc, tz),
+      None => (None, None, None),
+    };
+
+    let applied_timezone = if timezone_mode == "auto" {
+      if let (Some(ref p), Some(ref tz)) = (proxy_url.as_ref(), ip_timezone.as_ref()) {
+        platform::cache_auto_timezone(p.as_str(), tz);
+      }
+      ip_timezone.clone()
+    } else {
+      raw_tz
+    };
+
+    let mut synced_to_webview = false;
+    if let Some(ref tz) = applied_timezone {
+      if let Some(wv_label) = self.account_webview_label(&key).await {
+        if let Some(wv) = app.get_webview(&wv_label) {
+          #[cfg(windows)]
+          {
+            let _ = platform::configure_windows_timezone(&wv, Some(tz)).await;
+          }
+          let _ = wv.eval(&platform::build_timezone_override_init_js(tz));
+          synced_to_webview = true;
+        }
+      }
+    }
+
+    Ok(AccountRealtimeNetworkInfo {
+      exit_ip,
+      exit_location,
+      ip_timezone,
+      applied_timezone,
+      timezone_mode,
+      used_proxy: proxy_url.is_some(),
+      synced_to_webview,
+    })
+  }
+
+  pub async fn detect_proxy_pool_timezone(
+    &self,
+    app: &AppHandle,
+    pool_id: Option<&str>,
+    raw_proxies: &[String],
+    subscription_nodes: Option<Vec<SubscriptionNode>>,
+    bypass_tun: bool,
+    enable_ipv6: Option<bool>,
+  ) -> Result<ProxyTimezoneDetectResult, String> {
+    let effective_ipv6 = if let Some(v) = enable_ipv6 {
+      v
+    } else {
+      self.inner.lock().await.store.settings.relay_proxy.enable_ipv6
+    };
+
+    if let Some(pid) = pool_id.map(str::trim).filter(|s| !s.is_empty()) {
+      for local_url in crate::singbox_sidecar::get_pool_local_proxies(pid) {
+        if let Some((ip, location, Some(tz))) =
+          platform::probe_proxy_exit_ip_with_timezone(local_url.as_str()).await
+        {
+          return Ok(ProxyTimezoneDetectResult {
+            ip,
+            location,
+            timezone: tz,
+          });
+        }
+      }
+    }
+
+    let has_nonempty_manual = raw_proxies
+      .iter()
+      .any(|l| !l.trim().is_empty() && !l.trim().starts_with('#'));
+    if has_nonempty_manual {
+      let proxies = Self::expand_proxy_pool_entries(raw_proxies)?;
+      for proxy in proxies.into_iter().take(3) {
+        let resolved = platform::resolve_proxy_url_template(&proxy, "muse", "probe000", Some("probe"));
+        if let Some((ip, location, Some(tz))) =
+          platform::probe_proxy_exit_ip_with_timezone(&resolved).await
+        {
+          return Ok(ProxyTimezoneDetectResult {
+            ip,
+            location,
+            timezone: tz,
+          });
+        }
+      }
+    }
+
+    let enabled_nodes: Vec<SubscriptionNode> = subscription_nodes
+      .unwrap_or_default()
+      .into_iter()
+      .filter(|n| n.enabled)
+      .take(3)
+      .collect();
+    for node in &enabled_nodes {
+      if let Ok(Some((ip, location, Some(tz)))) = crate::singbox_sidecar::probe_subscription_node_timezone_temp(
+        app,
+        node,
+        bypass_tun,
+        effective_ipv6,
+      )
+      .await
+      {
+        return Ok(ProxyTimezoneDetectResult {
+          ip,
+          location,
+          timezone: tz,
+        });
+      }
+    }
+
+    Err("无法从当前代理或 VLESS 节点检测到出口 IP 时区，请确认节点可连通".to_string())
   }
 
   pub async fn test_proxy_pool(

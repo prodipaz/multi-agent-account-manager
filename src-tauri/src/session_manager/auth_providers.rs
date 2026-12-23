@@ -1547,16 +1547,7 @@ impl SessionManager {
           let Ok(proxy) = Self::resolve_account_effective_proxy(&locked.store, acc) else {
             break;
           };
-          let tz = acc.timezone.clone().or_else(|| {
-            acc.proxy_pool_id.as_deref().and_then(|pid| {
-              locked
-                .store
-                .proxy_pools
-                .iter()
-                .find(|p| p.id == pid)
-                .and_then(|p| p.timezone.clone())
-            })
-          });
+          let tz = Self::raw_account_or_pool_timezone(&locked.store, acc);
           let chat = locked.store.cue_direct_chats.iter().find(|c| {
             c.provider_id.as_ref().unwrap_or(&ProviderId::cue()) == &key.provider_id
               && c.account_uuid == uuid
@@ -1568,6 +1559,11 @@ impl SessionManager {
             chat.and_then(|c| c.last_remote_event_id.clone()),
           )
         };
+        let timezone = platform::resolve_effective_timezone(
+          timezone.as_deref(),
+          proxy_url.as_ref().map(|u| u.as_str()),
+        )
+        .await;
 
         let cookie_header = mgr.read_cue_cookie_header_for_key(&app_h, &key).await.unwrap_or_default();
         if crate::protocol_cue::extract_cue_token(&cookie_header).is_none() {
@@ -2376,8 +2372,14 @@ impl SessionManager {
         .clone();
       let proxy_url = Self::resolve_account_effective_proxy(&locked.store, &acc)?;
       let profile_dir = locked.app_data_dir.join("profiles").join(&uuid);
-      (proxy_url, acc.timezone.clone(), profile_dir, acc)
+      let raw_tz = Self::raw_account_or_pool_timezone(&locked.store, &acc);
+      (proxy_url, raw_tz, profile_dir, acc)
     };
+    let timezone = platform::resolve_effective_timezone(
+      timezone.as_deref(),
+      proxy_url.as_ref().map(|u| u.as_str()),
+    )
+    .await;
 
     #[cfg(desktop)]
     {

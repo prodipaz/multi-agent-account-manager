@@ -717,3 +717,28 @@ pub async fn probe_subscription_node_temp(
   let result = res?;
   Ok(apply_probe_route_info(result, route_tag, exit_info))
 }
+
+pub async fn probe_subscription_node_timezone_temp(
+  _app: &AppHandle,
+  node: &SubscriptionNode,
+  _bypass_tun: bool,
+  enable_ipv6: bool,
+) -> Result<Option<(String, Option<String>, Option<String>)>, String> {
+  let node_owned = standalone_node(node);
+  let (port, engine) = tokio::task::spawn_blocking(move || {
+    engine_api()?;
+    let port = *allocate_ports(1)?
+      .first()
+      .ok_or_else(|| "分配本地测速端口失败".to_string())?;
+    let cfg = build_singbox_config_full(&[(port, &node_owned, false)], None, None, &[], None, enable_ipv6);
+    let engine = Engine::start_config(cfg)?;
+    Ok::<_, String>((port, engine))
+  })
+  .await
+  .map_err(|e| format!("节点测速任务失败: {e}"))??;
+
+  let local_proxy = loopback_url(port).to_string();
+  let info = crate::platform::probe_proxy_exit_ip_with_timezone(&local_proxy).await;
+  let _ = tokio::task::spawn_blocking(move || drop(engine)).await;
+  Ok(info)
+}

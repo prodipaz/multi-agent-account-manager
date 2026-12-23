@@ -12,6 +12,8 @@ const APP_COMMANDS: &[&str] = &[
   "rotate_account_proxy_session",
   "delete_proxy_pool",
   "test_proxy_pool",
+  "detect_proxy_pool_timezone",
+  "get_account_realtime_network_info",
   "copy_account_cookie",
   "import_account_cookies",
   "start_cue_browser_login",

@@ -202,6 +202,9 @@ pub fn parse_account_timezone(raw: &str) -> Result<Option<String>, String> {
   if trimmed.is_empty() {
     return Ok(None);
   }
+  if trimmed.eq_ignore_ascii_case("auto") {
+    return Ok(Some("auto".to_string()));
+  }
   let invalid = || {
     "时区格式无效，请使用 IANA 时区名称（例如 America/New_York、Asia/Tokyo）".to_string()
   };
@@ -6361,6 +6364,20 @@ fn format_exit_location(country: &str, city: &str) -> Option<String> {
 }
 
 pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<String>)> {
+  let (ip, loc, _) = probe_proxy_exit_ip_internal(raw_proxy, false).await?;
+  Some((ip, loc))
+}
+
+pub async fn probe_proxy_exit_ip_with_timezone(
+  raw_proxy: &str,
+) -> Option<(String, Option<String>, Option<String>)> {
+  probe_proxy_exit_ip_internal(raw_proxy, true).await
+}
+
+async fn probe_proxy_exit_ip_internal(
+  raw_proxy: &str,
+  need_timezone: bool,
+) -> Option<(String, Option<String>, Option<String>)> {
   let proxy_opt = parse_account_proxy(raw_proxy).ok()?;
   let mut builder = new_reqwest_client_builder()
     .user_agent("curl/8.7.1")
@@ -6374,7 +6391,8 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
   }
   let client = builder.build().ok()?;
 
-  let mut set: tokio::task::JoinSet<Option<(String, Option<String>)>> = tokio::task::JoinSet::new();
+  let mut set: tokio::task::JoinSet<Option<(String, Option<String>, Option<String>)>> =
+    tokio::task::JoinSet::new();
 
   {
     let c = client.clone();
@@ -6387,11 +6405,16 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
       let ip = parse_valid_exit_ip(val.get("ip")?.as_str()?)?;
       let country = val.get("country").and_then(|v| v.as_str()).unwrap_or("");
       let city = val.get("city").and_then(|v| v.as_str()).unwrap_or("");
-      Some((ip, format_exit_location(country, city)))
+      let tz = val
+        .get("timezone")
+        .and_then(|v| v.as_str())
+        .and_then(|s| parse_account_timezone(s).ok().flatten())
+        .filter(|s| s != "auto");
+      Some((ip, format_exit_location(country, city), tz))
     });
   }
 
-  {
+  if !need_timezone {
     let c = client.clone();
     set.spawn(async move {
       let resp = c.get("https://1.1.1.1/cdn-cgi/trace").send().await.ok()?;
@@ -6411,11 +6434,11 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
           }
         }
       }
-      ip.map(|addr| (addr, loc))
+      ip.map(|addr| (addr, loc, None))
     });
   }
 
-  {
+  if !need_timezone {
     let c = client.clone();
     set.spawn(async move {
       let resp = c.get("https://api.ipify.org?format=json").send().await.ok()?;
@@ -6424,11 +6447,11 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
       }
       let val = resp.json::<serde_json::Value>().await.ok()?;
       let ip = parse_valid_exit_ip(val.get("ip")?.as_str()?)?;
-      Some((ip, None))
+      Some((ip, None, None))
     });
   }
 
-  let mut fallback_ip: Option<(String, Option<String>)> = None;
+  let mut fallback_ip: Option<(String, Option<String>, Option<String>)> = None;
   let mut grace_deadline: Option<tokio::time::Instant> = None;
 
   while !set.is_empty() {
@@ -6443,38 +6466,88 @@ pub async fn probe_proxy_exit_ip(raw_proxy: &str) -> Option<(String, Option<Stri
     let Some(joined) = next_res else {
       break;
     };
-    if let Ok(Some((ip, loc))) = joined {
-      if loc.is_some() {
+    if let Ok(Some((ip, loc, tz))) = joined {
+      if (!need_timezone && loc.is_some()) || (need_timezone && tz.is_some()) {
         set.abort_all();
-        return Some((ip, loc));
+        return Some((ip, loc, tz));
       }
       if fallback_ip.is_none() {
-        fallback_ip = Some((ip, None));
+        fallback_ip = Some((ip, loc, tz));
         grace_deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(800));
       }
     }
   }
   set.abort_all();
-  if fallback_ip.is_some() {
-    return fallback_ip;
+  if !need_timezone {
+    if let Some(fb) = fallback_ip {
+      return Some(fb);
+    }
   }
 
   let resp = client
-    .get("http://ip-api.com/json/?fields=status,query,countryCode,city")
+    .get("http://ip-api.com/json/?fields=status,query,countryCode,city,timezone")
     .send()
     .await
     .ok()?;
   if !resp.status().is_success() {
-    return None;
+    return fallback_ip;
   }
   let val = resp.json::<serde_json::Value>().await.ok()?;
   if val.get("status").and_then(|v| v.as_str()) != Some("success") {
-    return None;
+    return fallback_ip;
   }
   let ip = parse_valid_exit_ip(val.get("query")?.as_str()?)?;
   let country = val.get("countryCode").and_then(|v| v.as_str()).unwrap_or("");
   let city = val.get("city").and_then(|v| v.as_str()).unwrap_or("");
-  Some((ip, format_exit_location(country, city)))
+  let tz = val
+    .get("timezone")
+    .and_then(|v| v.as_str())
+    .and_then(|s| parse_account_timezone(s).ok().flatten())
+    .filter(|s| s != "auto");
+  Some((ip, format_exit_location(country, city), tz))
+}
+
+fn auto_tz_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>> {
+  static AUTO_TZ_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, String)>>,
+  > = std::sync::OnceLock::new();
+  AUTO_TZ_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn cache_auto_timezone(proxy_url: &str, tz: &str) {
+  let proxy = proxy_url.trim();
+  let tz_clean = tz.trim();
+  if proxy.is_empty() || tz_clean.is_empty() {
+    return;
+  }
+  if let Ok(mut guard) = auto_tz_cache().lock() {
+    guard.insert(proxy.to_string(), (std::time::Instant::now(), tz_clean.to_string()));
+  }
+}
+
+pub async fn resolve_effective_timezone(
+  raw_timezone: Option<&str>,
+  proxy_url: Option<&str>,
+) -> Option<String> {
+  const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+  let tz = raw_timezone.map(str::trim).filter(|s| !s.is_empty())?;
+  if !tz.eq_ignore_ascii_case("auto") {
+    return Some(tz.to_string());
+  }
+  let proxy = proxy_url.map(str::trim).filter(|s| !s.is_empty())?;
+  if let Ok(guard) = auto_tz_cache().lock() {
+    if let Some((ts, cached_tz)) = guard.get(proxy) {
+      if ts.elapsed() < CACHE_TTL {
+        return Some(cached_tz.clone());
+      }
+    }
+  }
+  let (_, _, detected) = probe_proxy_exit_ip_with_timezone(proxy).await?;
+  if let Some(ref resolved_tz) = detected {
+    cache_auto_timezone(proxy, resolved_tz);
+  }
+  detected
 }
 
 #[cfg(windows)]

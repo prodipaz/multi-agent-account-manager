@@ -3332,6 +3332,67 @@ mod desktop_runtime {
     Ok(apply_probe_route_info(result, route_tag, exit_info))
   }
 
+  pub async fn probe_subscription_node_timezone_temp(
+    app: &AppHandle,
+    node: &SubscriptionNode,
+    bypass_tun: bool,
+    enable_ipv6: bool,
+  ) -> Result<Option<(String, Option<String>, Option<String>)>, String> {
+    let bin = resolve_singbox_binary()?;
+    let rt_dir = runtime_dir(app)?;
+    let bypass_iface = if bypass_tun {
+      detect_physical_bypass_interface()
+    } else {
+      None
+    };
+    if let Err(err) = check_nodes_subset(&rt_dir, &bin, &[node], bypass_iface.as_deref(), enable_ipv6) {
+      return Err(format!("节点「{}」未通过 sing-box 校验：{err}", node.name));
+    }
+
+    let port = *allocate_free_ports(1)?
+      .first()
+      .ok_or_else(|| "分配本地测速端口失败".to_string())?;
+    let cfg_json = build_singbox_config_full(
+      &[(port, node, bypass_tun)],
+      None,
+      None,
+      &[],
+      bypass_iface.as_deref(),
+      enable_ipv6,
+    );
+    let seq = CONFIG_SEQ.fetch_add(1, Ordering::Relaxed);
+    let cfg_path = rt_dir.join(format!("sing-box-tz-test-{seq}.json"));
+    let cfg_bytes =
+      serde_json::to_vec_pretty(&cfg_json).map_err(|e| format!("序列化节点测速配置失败: {e}"))?;
+    std::fs::write(&cfg_path, cfg_bytes)
+      .map_err(|e| format!("写入节点测速配置失败: {e}"))?;
+
+    let mut child = match spawn_singbox_process(&bin, &cfg_path) {
+      Ok(c) => c,
+      Err(err) => {
+        let _ = std::fs::remove_file(&cfg_path);
+        return Err(err);
+      }
+    };
+    if let Err(err) = wait_ports_ready(&[port], &mut child).await {
+      let _ = child.kill();
+      let _ = child.wait();
+      let _ = std::fs::remove_file(&cfg_path);
+      return Err(err);
+    }
+    let drainer = spawn_stderr_drainer(&mut child, false);
+    let local_proxy = format!("http://127.0.0.1:{port}");
+    let info = crate::platform::probe_proxy_exit_ip_with_timezone(&local_proxy).await;
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&cfg_path);
+    if let Some((_, handle)) = drainer {
+      let _ = handle.join();
+    }
+    Ok(info)
+  }
+
   async fn run_singbox_test_batch(
     app: &AppHandle,
     bin: &PathBuf,
@@ -3666,7 +3727,8 @@ mod desktop_runtime {
 pub use desktop_runtime::{
   get_chained_account_proxy, get_pool_local_nodes, get_pool_local_proxies, get_relay_local_proxy,
   get_skipped_pool_node_reason, is_managed_local_port, is_runtime_alive, probe_chained_proxy_temp,
-  probe_subscription_node_temp, recent_runtime_stderr_hint, shutdown_all, sync_pools, sync_runtime,
+  probe_subscription_node_temp, probe_subscription_node_timezone_temp, recent_runtime_stderr_hint,
+  shutdown_all, sync_pools, sync_runtime,
   test_subscription_nodes_temp,
 };
 
@@ -3700,7 +3762,8 @@ mod mobile_runtime;
 pub use mobile_runtime::{
   get_chained_account_proxy, get_pool_local_nodes, get_pool_local_proxies, get_relay_local_proxy,
   get_skipped_pool_node_reason, last_sync_error, probe_chained_proxy_temp,
-  probe_subscription_node_temp, shutdown_all, sync_runtime, test_subscription_nodes_temp,
+  probe_subscription_node_temp, probe_subscription_node_timezone_temp, shutdown_all, sync_runtime,
+  test_subscription_nodes_temp,
   validate_subscription_nodes,
 };
 
@@ -3740,6 +3803,16 @@ pub async fn probe_subscription_node_temp(
   _enable_ipv6: bool,
   _route_tag: &str,
 ) -> Result<crate::platform::ProxyTestResult, String> {
+  Err("当前平台不支持内置 sing-box 节点测速".to_string())
+}
+
+#[cfg(not(any(desktop, mobile)))]
+pub async fn probe_subscription_node_timezone_temp(
+  _app: &tauri::AppHandle,
+  _node: &SubscriptionNode,
+  _bypass_tun: bool,
+  _enable_ipv6: bool,
+) -> Result<Option<(String, Option<String>, Option<String>)>, String> {
   Err("当前平台不支持内置 sing-box 节点测速".to_string())
 }
 

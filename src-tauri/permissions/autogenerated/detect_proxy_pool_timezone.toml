@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-detect-proxy-pool-timezone"
+description = "Enables the detect_proxy_pool_timezone command without any pre-configured scope."
+commands.allow = ["detect_proxy_pool_timezone"]
+
+[[permission]]
+identifier = "deny-detect-proxy-pool-timezone"
+description = "Denies the detect_proxy_pool_timezone command without any pre-configured scope."
+commands.deny = ["detect_proxy_pool_timezone"]

@@ -9177,6 +9177,58 @@ body,
   color: #07c160;
 }
 
+.wx-stage-net-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(56, 189, 248, 0.1);
+  color: var(--wx-text);
+  white-space: nowrap;
+  cursor: pointer;
+  max-width: 380px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.wx-stage-net-hud:hover {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.wx-stage-net-hud.loading {
+  opacity: 0.72;
+}
+
+.wx-stage-net-hud.err {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.wx-stage-net-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+.wx-stage-net-hud.loading .wx-stage-net-dot {
+  background: #38bdf8;
+}
+
+.wx-stage-net-hud.err .wx-stage-net-dot {
+  background: #ef4444;
+}
+
+.wx-stage-net-sep {
+  opacity: 0.45;
+}
+
 .wx-stage-actions {
   display: flex;
   align-items: center;

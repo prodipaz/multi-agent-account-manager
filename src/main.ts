@@ -305,6 +305,7 @@ type AccountDraft = {
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
   { label: "跟随系统", value: "" },
+  { label: "跟随代理 IP 时区", value: "auto" },
   { label: "纽约", value: "America/New_York" },
   { label: "洛杉矶", value: "America/Los_Angeles" },
   { label: "伦敦", value: "Europe/London" },
@@ -340,6 +341,127 @@ type AccountProxyHealthResult = {
 
 const proxyHealthMap = new Map<string, AccountProxyHealthResult>();
 let proxyHealthInFlight = false;
+
+type AccountRealtimeNetworkInfo = {
+  exitIp?: string | null;
+  exitLocation?: string | null;
+  ipTimezone?: string | null;
+  appliedTimezone?: string | null;
+  timezoneMode: string;
+  usedProxy: boolean;
+  syncedToWebview: boolean;
+};
+
+type RealtimeNetCacheEntry = {
+  loading: boolean;
+  fetchedAt: number;
+  routeSig: string;
+  data?: AccountRealtimeNetworkInfo;
+  error?: string;
+};
+
+const realtimeNetInfoMap = new Map<string, RealtimeNetCacheEntry>();
+
+function buildAccountRouteSig(state: ManagerSnapshot, acc: AccountRecord): string {
+  const pool = acc.proxyPoolId
+    ? (state.proxyPools ?? []).find((p) => p.id === acc.proxyPoolId)
+    : undefined;
+  return [
+    acc.proxyPoolId ?? "",
+    acc.proxyPoolNodeId ?? "",
+    acc.proxyUrl ?? "",
+    acc.proxyViaRelay ? "1" : "0",
+    acc.proxySessionNonce ?? "",
+    acc.timezone ?? "",
+    pool?.timezone ?? "",
+    pool?.proxies.join(",") ?? "",
+  ].join("|");
+}
+
+function fetchAccountRealtimeNetworkInfo(
+  state: ManagerSnapshot,
+  acc: AccountRecord,
+  force = false
+): void {
+  const key = proxyHealthKey(acc.providerId, acc.uuid);
+  const routeSig = buildAccountRouteSig(state, acc);
+  const prev = realtimeNetInfoMap.get(key);
+  if (prev?.loading) return;
+  if (!force && prev && prev.routeSig === routeSig && Date.now() - prev.fetchedAt < 120_000) {
+    return;
+  }
+  realtimeNetInfoMap.set(key, {
+    loading: true,
+    fetchedAt: prev?.fetchedAt ?? 0,
+    routeSig,
+    data: prev?.data,
+  });
+  if (force) {
+    render();
+  }
+  void invoke<AccountRealtimeNetworkInfo>("get_account_realtime_network_info", {
+    providerId: acc.providerId,
+    uuid: acc.uuid,
+  })
+    .then((data) => {
+      realtimeNetInfoMap.set(key, {
+        loading: false,
+        fetchedAt: Date.now(),
+        routeSig,
+        data,
+      });
+      render();
+    })
+    .catch((err) => {
+      realtimeNetInfoMap.set(key, {
+        loading: false,
+        fetchedAt: Date.now(),
+        routeSig,
+        data: prev?.data,
+        error: tBackend(String(err)),
+      });
+      render();
+    });
+}
+
+function renderRealtimeNetHudHtml(state: ManagerSnapshot, acc: AccountRecord): string {
+  const key = proxyHealthKey(acc.providerId, acc.uuid);
+  const routeSig = buildAccountRouteSig(state, acc);
+  const entry = realtimeNetInfoMap.get(key);
+  if (!entry || (!entry.loading && (entry.routeSig !== routeSig || Date.now() - entry.fetchedAt > 120_000))) {
+    queueMicrotask(() => fetchAccountRealtimeNetworkInfo(state, acc, false));
+  }
+  const sysTz = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "System";
+    } catch {
+      return "System";
+    }
+  })();
+  const data = entry?.data;
+  const loading = entry?.loading ?? true;
+  const hasErr = Boolean(entry?.error && !data?.exitIp);
+
+  const ipPart = data?.exitIp
+    ? `${data.exitIp}${data.exitLocation ? ` (${data.exitLocation})` : ""}`
+    : loading
+      ? t("检测 IP 中...")
+      : t("IP 未知");
+  const effectiveTz = data?.appliedTimezone || (acc.timezone && acc.timezone !== "auto" ? acc.timezone : null);
+  const tzPart = effectiveTz
+    ? effectiveTz
+    : `${t("系统")} (${sysTz})`;
+  const tip = data
+    ? t(
+        "WebView 出口 IP: {0} | 已应用到网页时区: {1}{2}（点击刷新）",
+        ipPart,
+        tzPart,
+        data.syncedToWebview ? t(" · 已同步到 WebView") : ""
+      )
+    : t("点击检测当前账号连接的实时 IP 与网页时区");
+
+  return `<button class="wx-stage-net-hud ${loading ? "loading" : ""} ${hasErr ? "err" : ""}" data-refresh-net-hud="1" data-provider-id="${escapeHtml(acc.providerId)}" data-net-hud-uuid="${escapeHtml(acc.uuid)}" type="button" title="${escapeHtml(tip)}"><span class="wx-stage-net-dot" aria-hidden="true"></span><span>IP: ${escapeHtml(ipPart)}</span><span class="wx-stage-net-sep">·</span><span>TZ: ${escapeHtml(tzPart)}</span></button>`;
+}
 
 function proxyHealthKey(providerId: ProviderId, uuid: string): string {
   return `${providerId}:${uuid}`;
@@ -440,6 +562,8 @@ type ModalMode =
       nameDraft: string;
       proxiesDraft: string;
       timezoneDraft: string;
+      tzDetecting?: boolean;
+      tzDetectInfo?: string;
       bypassTunDraft: boolean;
       dynamicRotatingDraft: boolean;
       selectedAccounts: AccountKey[];
@@ -7099,7 +7223,7 @@ function renderDesktopPoolsTab(state: ManagerSnapshot, query: string): string {
                         <span class="wx-brand-tag">${tHtml("{0} 节点{1}", totalNodes, subCount > 0 ? t(" · 含订阅") : "")}</span>
                       </div>
                       <div class="wx-pool-meta">
-                        <span>${tHtml("时区: {0}", escapeHtml(pool.timezone || t("跟随系统")))}</span>
+                        <span>${tHtml("时区: {0}", escapeHtml(pool.timezone === "auto" ? t("跟随代理 IP 时区") : (pool.timezone || t("跟随系统"))))}</span>
                         <span>${tHtml("已绑 {0} 账号", bound.length)}</span>
                       </div>
                       ${
@@ -7529,7 +7653,7 @@ function renderDesktopDetailDrawer(
         <div class="wx-drawer-section-title">${tHtml("网络与环境隔离")}</div>
         <div class="wx-drawer-card">
           <div class="wx-drawer-kv"><span>${tHtml("代理路由")}</span><strong title="${escapeHtml(drawerProxyText)}">${escapeHtml(drawerProxyText)}</strong></div>
-          <div class="wx-drawer-kv"><span>${tHtml("伪装时区")}</span><strong title="${escapeHtml(acc.timezone || t("跟随系统"))}">${escapeHtml(acc.timezone || t("跟随系统"))}</strong></div>
+          <div class="wx-drawer-kv"><span>${tHtml("伪装时区")}</span><strong title="${escapeHtml(acc.timezone || t("跟随系统"))}">${escapeHtml(acc.timezone === "auto" ? t("跟随代理 IP 时区") : (acc.timezone || t("跟随系统")))}</strong></div>
         </div>
 
         <div class="wx-drawer-section-title">${tHtml("快捷操作")}</div>
@@ -7680,6 +7804,7 @@ function renderDesktopStageArea(
                   : ""
             }
             ${routeLabel ? `<span class="wx-stage-route-pill">${escapeHtml(routeLabel)}</span>` : ""}
+            ${renderRealtimeNetHudHtml(state, activeAcc)}
           </div>
           <div class="wx-stage-actions">
             ${
@@ -10966,6 +11091,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <label class="setting-row" for="modal-language-select">
         <span class="setting-label">${tHtml("界面语言")}</span>
         <select id="modal-language-select" class="modal-input setting-select">
+          <option value="id" lang="id" ${getLanguage() === "id" ? "selected" : ""}>Bahasa Indonesia</option>
           <option value="zh-CN" lang="zh-CN" ${getLanguage() === "zh-CN" ? "selected" : ""}>简体中文</option>
           <option value="en" lang="en" ${getLanguage() === "en" ? "selected" : ""}>English</option>
         </select>
@@ -13396,12 +13522,16 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 }
               </div>
               ${ppModal.error ? `<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(ppModal.error))}</div>` : ""}
-              <label class="modal-desc" for="pool-timezone-input">${tHtml("联动默认时区（可选）")}</label>
-              <input id="pool-timezone-input" class="modal-input" maxlength="64" placeholder="${tHtml("如 America/Los_Angeles（新绑定账号自动应用）")}" value="${escapeHtml(ppModal.timezoneDraft)}" ${saving ? "disabled" : ""} />
+              <div class="pool-label-row">
+                <label class="modal-desc" for="pool-timezone-input">${tHtml("联动默认时区（可选）")}</label>
+                <button id="pool-detect-timezone-btn" class="mini-link-btn" type="button" ${saving || ppModal.tzDetecting ? "disabled" : ""}>${ppModal.tzDetecting ? tHtml("检测中...") : tHtml("从 IP 检测时区")}</button>
+              </div>
+              <input id="pool-timezone-input" class="modal-input" maxlength="64" placeholder="${tHtml("如 America/Los_Angeles 或 auto（跟随代理/VLESS IP）")}" value="${escapeHtml(ppModal.timezoneDraft)}" ${saving ? "disabled" : ""} />
+              ${ppModal.tzDetectInfo ? `<div class="modal-hint">${escapeHtml(ppModal.tzDetectInfo)}</div>` : ""}
               <div class="preset-chips">
                 ${TIMEZONE_PRESETS.map(
                   (p) =>
-                    `<button class="preset-chip" data-pool-timezone-preset="${escapeHtml(p.value)}" type="button" ${saving ? "disabled" : ""}>${escapeHtml(t(p.label))}</button>`
+                    `<button class="preset-chip ${ppModal.timezoneDraft === p.value ? "active" : ""}" data-pool-timezone-preset="${escapeHtml(p.value)}" type="button" ${saving ? "disabled" : ""}>${escapeHtml(t(p.label))}</button>`
                 ).join("")}
               </div>
               ${isDesktop ? `<label class="pool-bypass-tun-row">
@@ -17148,7 +17278,7 @@ function isAsciiWordChar(ch: string | undefined): boolean {
   return Boolean(ch && /^[A-Za-z0-9_]$/.test(ch));
 }
 
-const ALL_MENTION_KEYWORDS = ["全体成员", "所有人", "全体", "all"];
+const ALL_MENTION_KEYWORDS = ["全体成员", "所有人", "全体", "all", "semua"];
 
 function memberProviderTag(providerId: string): string {
   if (providerId === "muse") return "Muse";
@@ -22779,7 +22909,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           {
             label: t("全体成员"),
             sub: t("向全部有效成员转发"),
-            insert: getLanguage() === "en" ? "all" : "全体成员",
+            insert: getLanguage() === "id" ? "semua" : getLanguage() === "en" ? "all" : "全体成员",
           },
           ...groupByMemberCategory(
             state,
@@ -23334,7 +23464,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector<HTMLSelectElement>("#modal-language-select")?.addEventListener("change", (event) => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
+    if (value !== "zh-CN" && value !== "en" && value !== "id") return;
     setLanguage(value);
     void syncNativeLanguage();
     rerenderPreservingScroll();
@@ -25276,6 +25406,41 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
     });
 
+    document.querySelector<HTMLButtonElement>("#pool-detect-timezone-btn")?.addEventListener("click", async () => {
+      const currentModal = modal;
+      if (currentModal.kind !== "proxy-pool" || currentModal.saving || currentModal.tzDetecting) return;
+      currentModal.tzDetecting = true;
+      currentModal.tzDetectInfo = undefined;
+      currentModal.error = undefined;
+      render();
+      try {
+        const res = await invoke<{ ip: string; location?: string | null; timezone: string }>(
+          "detect_proxy_pool_timezone",
+          {
+            poolId: currentModal.poolId,
+            rawProxies: currentModal.proxiesDraft.split(/\r?\n/),
+            subscriptionNodes: currentModal.subNodes,
+            bypassTun: currentModal.bypassTunDraft,
+            enableIpv6: currentModal.relayEnableIpv6Draft,
+          }
+        );
+        if (modal === currentModal) {
+          currentModal.timezoneDraft = res.timezone;
+          const locText = res.location ? ` · ${res.location}` : "";
+          currentModal.tzDetectInfo = t("已识别出口 IP 时区：{0}（{1}{2}）", res.timezone, res.ip, locText);
+        }
+      } catch (err) {
+        if (modal === currentModal) {
+          currentModal.error = tBackend(String(err));
+        }
+      } finally {
+        if (modal === currentModal) {
+          currentModal.tzDetecting = false;
+          render();
+        }
+      }
+    });
+
     document.querySelector("#pool-select-all-btn")?.addEventListener("click", () => {
       if (modal.kind !== "proxy-pool") return;
       modal.selectedAccounts = state.accounts.map((a) => ({
@@ -26503,6 +26668,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         }
       } finally {
         copyingCookies.delete(copyKey);
+      }
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-refresh-net-hud]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const uuid = btn.dataset.netHudUuid;
+      if (!uuid || !snapshot) return;
+      const targetPid = resolveElementProviderId(btn, provider.id);
+      const acc = snapshot.accounts.find((a) => a.providerId === targetPid && a.uuid === uuid);
+      if (acc) {
+        fetchAccountRealtimeNetworkInfo(snapshot, acc, true);
       }
     });
   });

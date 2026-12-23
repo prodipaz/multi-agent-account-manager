@@ -2531,11 +2531,16 @@ impl SessionManager {
         );
         (
           Self::resolve_account_effective_proxy(&locked.store, account)?,
-          account.timezone.clone(),
+          Self::raw_account_or_pool_timezone(&locked.store, account),
           spec,
           bridge_js,
         )
     };
+    let timezone = platform::resolve_effective_timezone(
+      timezone.as_deref(),
+      proxy_url.as_ref().map(|u| u.as_str()),
+    )
+    .await;
     let build = || self.build_desktop_account_webview(
         app,
         key.clone(),
@@ -2702,11 +2707,16 @@ impl SessionManager {
         .find(|account| account.provider_id == key.provider_id && account.uuid == key.uuid)
         .ok_or_else(|| "账号不存在，已阻止加载".to_string())?;
       let proxy_url = Self::resolve_account_effective_proxy(&locked.store, account)?;
-      let timezone = account.timezone.clone();
+      let timezone = Self::raw_account_or_pool_timezone(&locked.store, account);
       let uuid = Uuid::parse_str(&key.uuid).map_err(|err| format!("非法 UUID: {err}"))?;
       let profile_dir = locked.app_data_dir.join("profiles").join(&key.uuid);
       (proxy_url, timezone, uuid, profile_dir, pending_url.unwrap_or(spec.info.entry_url))
     };
+    let timezone = platform::resolve_effective_timezone(
+      timezone.as_deref(),
+      proxy_url.as_ref().map(|u| u.as_str()),
+    )
+    .await;
     let uses_proxy = proxy_url.is_some();
 
     platform::verify_desktop_profile_binding(webview, uuid, &profile_dir).await?;
@@ -3800,11 +3810,17 @@ impl SessionManager {
       } else {
         Some(crate::desktop_tools::build_mobile_webview_desktop_bridge_js(&remote_hosts))
       };
-      (spec, target_entry_url, resolved_mobile_proxy, desktop_bridge_script)
+      let raw_tz = Self::raw_account_or_pool_timezone(&locked.store, &account);
+      (spec, target_entry_url, resolved_mobile_proxy, desktop_bridge_script, raw_tz)
     };
 
+    let resolved_timezone = platform::resolve_effective_timezone(
+      raw_tz.as_deref(),
+      resolved_mobile_proxy.as_deref(),
+    )
+    .await;
     let timezone_init_script = Self::build_mobile_session_init_script(
-      account.timezone.as_deref(),
+      resolved_timezone.as_deref(),
       self.auto_approve.load(Ordering::SeqCst),
     );
     let payload = crate::platform::mobile::OpenMobileAccountPayload {
@@ -3816,7 +3832,7 @@ impl SessionManager {
       entry_url: target_entry_url,
       allowed_hosts: spec.allowed_hosts,
       proxy_url: resolved_mobile_proxy,
-      timezone: account.timezone.clone(),
+      timezone: resolved_timezone,
       timezone_init_script,
       desktop_bridge_script,
       switch_seq: expected_seq,

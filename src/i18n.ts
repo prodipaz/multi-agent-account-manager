@@ -1,22 +1,33 @@
 import { english } from "./locales/en";
+import { indonesian } from "./locales/id";
+import { BACKEND_EXACT_ID, buildBackendPatternRulesId } from "./locales/id_backend";
 
-export type AppLanguage = "zh-CN" | "en";
+export type AppLanguage = "zh-CN" | "en" | "id";
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
-const translations: Readonly<Record<string, string>> = english;
+const translationsByLang: Record<Exclude<AppLanguage, "zh-CN">, Readonly<Record<string, string>>> = {
+  en: english,
+  id: indonesian,
+};
+
+function titleForLanguage(lang: AppLanguage): string {
+  if (lang === "id") return "Diehao · Pengelola Akun AI";
+  if (lang === "en") return "Diehao · AI Account Manager";
+  return "叠号";
+}
 
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "zh-CN" || saved === "en") return saved;
+    if (saved === "zh-CN" || saved === "en" || saved === "id") return saved;
   } catch {
   }
-  return /^zh(?:-|$)/i.test(navigator.language) ? "zh-CN" : "en";
+  return "id";
 }
 
 let language = loadLanguage();
 document.documentElement.lang = language;
-document.title = language === "en" ? "Diehao · AI Account Manager" : "叠号";
+document.title = titleForLanguage(language);
 
 export function getLanguage(): AppLanguage {
   return language;
@@ -25,7 +36,7 @@ export function getLanguage(): AppLanguage {
 export function setLanguage(next: AppLanguage): void {
   language = next;
   document.documentElement.lang = next;
-  document.title = next === "en" ? "Diehao · AI Account Manager" : "叠号";
+  document.title = titleForLanguage(next);
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
   } catch {
@@ -51,12 +62,14 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
+  const dict = language === "zh-CN" ? undefined : translationsByLang[language];
+  const message = dict && Object.hasOwn(dict, source) ? dict[source] : source;
   return interpolate(message, values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
+  const dict = language === "zh-CN" ? undefined : translationsByLang[language];
+  const message = dict && Object.hasOwn(dict, source) ? escapeHtml(dict[source]) : source;
   return interpolate(message, values);
 }
 
@@ -391,6 +404,10 @@ const BACKEND_EXACT_EN: Readonly<Record<string, string>> = {
   "控制队列：空闲": "Control Queue: Idle",
   "控制队列：执行中 {0} ({1}) · 排队 {2}": "Control Queue: Running {0} ({1}) · Waiting {2}",
   "刷新队列": "Refresh Queue",
+  "无法从当前代理或 VLESS 节点检测到出口 IP 时区，请确认节点可连通": "Could not detect exit IP timezone from the current proxy or VLESS node; ensure the node is reachable",
+  "仅账号管理页可以检测代理池时区": "Only Account Manager can detect proxy pool timezone",
+  "未找到内置 sing-box 核心可执行文件，请检查安装完整性或运行 scripts/fetch-sing-box.mjs": "Built-in sing-box core binary not found; check installation integrity or run scripts/fetch-sing-box.mjs",
+  "仅账号管理页可以查看实时网络信息": "Only Account Manager can view realtime network info",
 };
 
 const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[]) => string]> = [
@@ -515,18 +532,23 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
   [/^已将\s*(\d+)\s*个账号切回网页端模式$/, (_, n) => `Switched ${n} accounts back to web view mode`],
 ];
 
+const BACKEND_PATTERN_RULES_ID = buildBackendPatternRulesId(tBackend);
+
 export function tBackend(source: string): string {
-  if (language !== "en" || !source || !CJK_RE.test(source)) {
+  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();
-  if (Object.hasOwn(translations, trimmed)) {
-    return translations[trimmed];
+  const dict = translationsByLang[language];
+  if (Object.hasOwn(dict, trimmed)) {
+    return dict[trimmed];
   }
-  if (Object.hasOwn(BACKEND_EXACT_EN, trimmed)) {
-    return BACKEND_EXACT_EN[trimmed];
+  const exactMap = language === "id" ? BACKEND_EXACT_ID : BACKEND_EXACT_EN;
+  if (Object.hasOwn(exactMap, trimmed)) {
+    return exactMap[trimmed];
   }
-  for (const [re, formatter] of BACKEND_PATTERN_RULES) {
+  const rules = language === "id" ? BACKEND_PATTERN_RULES_ID : BACKEND_PATTERN_RULES;
+  for (const [re, formatter] of rules) {
     const match = trimmed.match(re);
     if (match) {
       return formatter(...match);

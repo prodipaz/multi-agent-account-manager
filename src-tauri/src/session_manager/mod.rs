@@ -86,6 +86,7 @@ mod webview_scripts;
 use webview_scripts::*;
 
 mod accounts_proxy;
+pub use accounts_proxy::{AccountRealtimeNetworkInfo, ProxyTimezoneDetectResult};
 mod auth_providers;
 mod bridges_im;
 mod cloud_sync;

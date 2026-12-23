@@ -1369,7 +1369,7 @@ async fn set_app_language(
     return Err("Only the account manager can change the app language".to_string());
   }
   let english = match language.as_str() {
-    "en" => true,
+    "en" | "id" => true,
     "zh-CN" => false,
     _ => return Err("Unsupported app language".to_string()),
   };
@@ -1377,10 +1377,10 @@ async fn set_app_language(
 
   #[cfg(desktop)]
   {
-    let (toggle, quit, tooltip) = if english {
-      ("Show / Hide Window", "Quit 叠号", "叠号 · AI Account Manager")
-    } else {
-      ("显示 / 隐藏窗口", "退出叠号", "叠号 · AI 助手账号切换器")
+    let (toggle, quit, tooltip) = match language.as_str() {
+      "id" => ("Tampilkan / Sembunyikan Jendela", "Keluar Diehao", "Diehao · Pengelola Akun AI"),
+      "en" => ("Show / Hide Window", "Quit 叠号", "叠号 · AI Account Manager"),
+      _ => ("显示 / 隐藏窗口", "退出叠号", "叠号 · AI 助手账号切换器"),
     };
     let items = app.state::<TrayItems>();
     items.toggle.set_text(toggle).map_err(|err| err.to_string())?;
@@ -1563,6 +1563,48 @@ async fn delete_proxy_pool(
     return Err("仅账号管理页可以删除代理池".to_string());
   }
   mgr.delete_proxy_pool(&app, &pool_id).await
+}
+
+#[tauri::command]
+async fn get_account_realtime_network_info(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+) -> Result<session_manager::AccountRealtimeNetworkInfo, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以查看实时网络信息".to_string());
+  }
+  mgr
+    .get_account_realtime_network_info(&app, &provider_id, &uuid)
+    .await
+}
+
+#[tauri::command]
+async fn detect_proxy_pool_timezone(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  pool_id: Option<String>,
+  raw_proxies: Vec<String>,
+  subscription_nodes: Option<Vec<SubscriptionNode>>,
+  bypass_tun: Option<bool>,
+  enable_ipv6: Option<bool>,
+) -> Result<session_manager::ProxyTimezoneDetectResult, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以检测代理池时区".to_string());
+  }
+  mgr
+    .detect_proxy_pool_timezone(
+      &app,
+      pool_id.as_deref(),
+      &raw_proxies,
+      subscription_nodes,
+      bypass_tun.unwrap_or(true),
+      enable_ipv6,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -4334,6 +4376,8 @@ pub fn run() {
       rotate_account_proxy_session,
       delete_proxy_pool,
       test_proxy_pool,
+      detect_proxy_pool_timezone,
+      get_account_realtime_network_info,
       check_accounts_proxy_health,
       copy_account_cookie,
       import_account_cookies,

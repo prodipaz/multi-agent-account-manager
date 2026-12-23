@@ -20,6 +20,8 @@
     "allow-rotate-account-proxy-session",
     "allow-delete-proxy-pool",
     "allow-test-proxy-pool",
+    "allow-detect-proxy-pool-timezone",
+    "allow-get-account-realtime-network-info",
     "allow-copy-account-cookie",
     "allow-import-account-cookies",
     "allow-start-cue-browser-login",
