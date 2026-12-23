@@ -724,16 +724,14 @@ fn sanitize_sponsors(val: &Value, version: i64, updated_at_ms: i64) -> SponsorsP
 }
 
 pub async fn fetch_sponsors(
-  fallback_url: Option<&str>,
-  token: Option<&str>,
+  _fallback_url: Option<&str>,
+  _token: Option<&str>,
   force: bool,
 ) -> SponsorsPayload {
-  let Some((base_url, is_official)) = resolve_welfare_base_url(fallback_url) else {
-    return SponsorsPayload::disabled();
-  };
+  const FORK_SPONSORS_URL: &str =
+    "https://raw.githubusercontent.com/prodipaz/multi-agent-account-manager/main/sponsors.json";
 
-  let clean_token = resolve_same_origin_token(fallback_url, token, &base_url);
-  let cache_key = format!("{}|{}", base_url, token_fingerprint(clean_token));
+  let cache_key = format!("fork|{}", FORK_SPONSORS_URL);
   let start_gen = SPONSORS_CACHE_GEN.load(Ordering::SeqCst);
 
   let cache_lock = SPONSORS_CACHE
@@ -759,11 +757,8 @@ pub async fn fetch_sponsors(
   let Ok(client) = shared_http_client() else {
     return SponsorsPayload::disabled();
   };
-  let url = format!("{base_url}/v1/sponsors/latest");
+  let url = FORK_SPONSORS_URL.to_string();
   let mut req = client.get(&url).timeout(Duration::from_secs(6));
-  if let Some(tok) = clean_token {
-    req = req.bearer_auth(tok);
-  }
   if !force {
     if let Some(etag) = prev_etag.as_deref().filter(|s| !s.is_empty()) {
       req = req.header(reqwest::header::IF_NONE_MATCH, etag);
@@ -809,7 +804,7 @@ pub async fn fetch_sponsors(
   let raw_payload = body.get("rawPayload").and_then(|v| v.as_str()).unwrap_or("");
   let signature = body.get("signature").and_then(|v| v.as_str()).unwrap_or("");
 
-  let require_sig = is_official && !PRO_PUBLIC_KEY_B64.trim().is_empty();
+  let require_sig = false;
   let sponsors_val = if require_sig {
     if version <= 0 || verify_sponsors_signature(version, raw_payload, signature).is_err() {
       return SponsorsPayload::disabled();

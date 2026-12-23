@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "updatedAtMs": 1735000000000,
+  "sponsors": {
+    "sectionTitle": "Sponsor",
+    "disclaimer": "Informasi berikut disediakan oleh sponsor pihak ketiga, tidak berafiliasi dengan Diehao ID.",
+    "items": [
+      {
+        "id": "sponsor-contoh-1",
+        "enabled": false,
+        "title": "Nama Sponsor / Promo Anda",
+        "subtitle": "Deskripsi singkat promo Anda di sini",
+        "ctaLabel": "Kunjungi",
+        "targetUrl": "https://github.com/prodipaz/multi-agent-account-manager",
+        "bannerUrl": "",
+        "mobileBannerUrl": "",
+        "desktopBannerUrl": "",
+        "platforms": ["all"],
+        "placements": ["sidebar", "mobile_mine", "proxy_pool", "drawer"]
+      }
+    ]
+  }
+}
