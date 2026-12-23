@@ -985,6 +985,7 @@ impl SessionManager {
       } else {
         locked.store.proxy_pools.push(pool);
       }
+      platform::invalidate_auto_timezone_cache(None);
 
       let mut affected_keys = Vec::new();
       let mut prev_account_bindings = Vec::new();
@@ -1184,6 +1185,7 @@ impl SessionManager {
     self.mark_store_dirty();
 
     crate::protocol_client::evict_protocol_http_client(old_effective.as_ref());
+    platform::invalidate_auto_timezone_cache(old_effective.as_ref().map(|u| u.as_str()));
     if let Some(ref pid) = locked.store.accounts[index].proxy_pool_id.clone() {
       Self::sync_bound_pool_routes(&locked.store, pid);
     } else if let Ok(Some(new_eff)) =

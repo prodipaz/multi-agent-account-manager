@@ -4694,7 +4694,7 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
   let url_types_json =
     r#"[{"CFBundleURLName":"Cue Auth Callback","CFBundleURLSchemes":["cuedev"]}]"#;
   let plutil_args: [&[&str]; 5] = [
-    &["-replace", "CFBundleIdentifier", "-string", "com.ldjx.accountmanager.cue-relay"],
+    &["-replace", "CFBundleIdentifier", "-string", "com.prodipaz.accountmanager.id.cue-relay"],
     &["-replace", "CFBundleName", "-string", "叠号"],
     &["-replace", "CFBundleDisplayName", "-string", "叠号"],
     &["-replace", "LSUIElement", "-bool", "true"],
@@ -6522,6 +6522,17 @@ pub fn cache_auto_timezone(proxy_url: &str, tz: &str) {
   }
   if let Ok(mut guard) = auto_tz_cache().lock() {
     guard.insert(proxy.to_string(), (std::time::Instant::now(), tz_clean.to_string()));
+  }
+}
+
+pub fn invalidate_auto_timezone_cache(proxy_url: Option<&str>) {
+  if let Ok(mut guard) = auto_tz_cache().lock() {
+    match proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+      Some(proxy) => {
+        guard.remove(proxy);
+      }
+      None => guard.clear(),
+    }
   }
 }
 
