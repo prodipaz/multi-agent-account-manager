@@ -5617,6 +5617,7 @@ function renderWelfareTopbarChip(): string {
     : "";
   return `<button id="topbar-welfare-btn" class="lg-topbar-chip welfare-chip ${modal.kind === "welfare" ? "active" : ""}" title="${escapeHtml(entry.text)}" type="button"><span>${escapeHtml(entry.text)}</span>${badgeHtml}</button>`;
 }
+void [renderWelfareTopbarChip, renderMobileWelfareEntry];
 
 function renderMobileWelfareEntry(): string {
   const spEntry = getSponsorsEntryDisplay();
@@ -6413,11 +6414,8 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         <div class="lg-topbar-nav-chips">
           <button class="lg-topbar-chip ${desktopTab === "contacts" ? "active" : ""}" data-desktop-tab="contacts" type="button">${tHtml("通讯录")}</button>
           <button class="lg-topbar-chip ${desktopTab === "pools" ? "active" : ""}" data-desktop-tab="pools" type="button">${tHtml("代理池")}</button>
-          <button class="lg-topbar-chip ${desktopTab === "notes" ? "active" : ""}" data-desktop-tab="notes" type="button">${tHtml("笔记本")}</button>
           ${extTabsHtml}
-          <button id="topbar-thanks-btn" class="lg-topbar-chip thanks-chip ${modal.kind === "thanks" ? "active" : ""}" title="${tHtml("特别感谢 · 赞赏支持名单")}" type="button">♥ ${tHtml("特别感谢")}</button>
           ${renderSponsorsTopbarChip()}
-          ${renderWelfareTopbarChip()}
           ${splitModeControlHtml}
         </div>
       </div>
@@ -7147,6 +7145,7 @@ function renderDesktopContactsTab(
     </div>
   `;
 
+  void extSectionHtml;
   const alertCount = collectDashboardAlertItems(state).length;
   return `
     <div class="wx-contacts-toolbar">
@@ -7155,11 +7154,9 @@ function renderDesktopContactsTab(
       <button id="sync-all-btn" class="wx-tool-chip" title="${tHtml("刷新全平台可用额度")}" type="button">${ICON_REFRESH}<span>${tHtml("刷额度")}</span></button>
       <button id="open-dashboard-btn" class="wx-tool-chip ${alertCount > 0 ? "has-alert" : ""}" title="${tHtml("额度与登录态总览看板")}" type="button"><span>${tHtml("总览")}</span>${alertCount > 0 ? `<span class="wx-tool-alert-dot">${alertCount > 99 ? "99+" : alertCount}</span>` : ""}</button>
       <button id="open-muse-network-btn" class="wx-tool-chip" title="${tHtml("选择本机 Muse 账号完成官方 Muse Network / 共享空间互联确认")}" type="button"><span>${tHtml("Muse 互联")}</span></button>
-      <button class="wx-tool-chip" data-desktop-quick-action="custom-provider" title="${tHtml("添加自定义隔离网页站点")}" type="button">${ICON_PLUS}<span>${tHtml("自定义站点")}</span></button>
     </div>
     <div class="wx-contacts-scroll-body">
       ${sectionsHtml}
-      ${extSectionHtml}
       ${groupsSectionHtml}
     </div>
   `;
@@ -11072,14 +11069,6 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       { id: "automation", label: t("智能与保活") },
       { id: "broadcast" as const, label: t("一键群发") },
       { id: "notifications", label: t("消息提醒") },
-      ...(!isMobile
-        ? [
-            { id: "computer" as const, label: t("电脑控制") },
-            { id: "mcp" as const, label: t("MCP 扩展") },
-            ...(hasProExtensions() ? [{ id: "gateway" as const, label: t("API 网关") }] : []),
-            { id: "integrations" as const, label: t("扩展与通道") },
-          ]
-        : []),
       { id: "network" as const, label: t("网络与诊断") },
     ];
     const requestedTab = modal.tab;
@@ -14848,7 +14837,6 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
           return `<button class="mobile-quick-item ${unsupported ? "is-unsupported" : ""}" data-quick-add-provider="${escapeHtml(p.id)}" ${unsupported ? `title="${tHtml("暂未支持")}" disabled aria-disabled="true"` : ""} type="button">${renderProviderLogo(p, "mobile-quick-logo")}<span>${tHtml("新增 {0} 账号", escapeHtml(localizeProviderShortName(p)))}</span></button>`;
         })
         .join("")}
-      <button class="mobile-quick-item" data-quick-action="external" type="button">${ICON_USER_PLUS}<span>${tHtml("API / CLI 成员")}</span></button>
       <button class="mobile-quick-item" data-quick-action="sync" type="button">${ICON_SYNC}<span>${tHtml("多端加密同步")}</span></button>
     </div>
   `;
@@ -15376,6 +15364,7 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
         </div>
       `;
 
+  void extSectionHtml;
   return `
     <div class="mobile-im-header wx-mob-header">
       <div class="mobile-im-title">${tHtml("联系人")}</div>
@@ -15395,7 +15384,6 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
       <div class="qq-group-list">
         ${groupsHtml}
         ${providerSectionsHtml}
-        ${extSectionHtml}
       </div>
     </div>
   `;
@@ -15406,6 +15394,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
   const supportsPool = supportsAccountProxy(state.platform);
   const poolCount = (state.proxyPools ?? []).length;
   const extCount = (state.externalAgents ?? []).length;
+  void extCount;
 
   return `
     <div class="mobile-im-header wx-mob-header">
@@ -15470,24 +15459,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             ${collectDashboardAlertItems(state).length > 0 ? `<span class="me-update-badge">${tHtml("{0} 提醒", collectDashboardAlertItems(state).length)}</span>` : ""}
             <span class="me-cell-arrow">›</span>
           </button>
-          <button id="open-custom-provider-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_PLUS}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("自定义隔离网页站点")}</span>
-              <span class="me-cell-sub">${tHtml("添加 ChatGPT / Claude / Gemini 或任意 AI 网站")}</span>
-            </span>
-            <span class="me-cell-val">${(state.customProviders ?? []).length}</span>
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="open-notes-mobile-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_NOTEBOOK_SM}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("全局笔记本")}</span>
-              <span class="me-cell-sub">${tHtml("Markdown 备忘、AI 回复摘录与云同步")}</span>
-            </span>
-            <span class="me-cell-val">${(state.notes ?? []).length}</span>
-            <span class="me-cell-arrow">›</span>
-          </button>
           <button id="open-prompt-templates-btn" class="me-cell" type="button">
             <span class="me-cell-icon">${ICON_TEMPLATE}</span>
             <span class="me-cell-main">
@@ -15514,28 +15485,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
                 ? `<span class="self-hosted-badge ${syncInd.badgeClass}">${escapeHtml(syncInd.badgeText)}</span>`
                 : "";
             })()}
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="open-brain-mobile-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_BRAIN}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("本机内置大脑")}</span>
-              <span class="me-cell-sub">${(() => {
-                const summary = getConfiguredLocalBrainSummary(state);
-                return summary
-                  ? escapeHtml(summary)
-                  : tHtml("仅当前手机生效，不覆盖电脑端大脑");
-              })()}</span>
-            </span>
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="manage-external-agents-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_USER_PLUS}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("API / CLI 外部成员")}</span>
-              <span class="me-cell-sub">${tHtml("OpenAI 兼容接口成员管理")}</span>
-            </span>
-            <span class="me-cell-val">${extCount}</span>
             <span class="me-cell-arrow">›</span>
           </button>
           <button id="create-group-btn" class="me-cell" type="button">
@@ -15571,8 +15520,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               : ""
           }
         </div>
-
-        ${renderMobileWelfareEntry()}
 
         <div class="me-section-title">${tHtml("偏好与系统")}</div>
         <div class="me-section">

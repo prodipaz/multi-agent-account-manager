@@ -380,6 +380,9 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
       ],
     },
   ]
+  .into_iter()
+  .filter(|p| p.info.id.is_muse())
+  .collect()
 }
 
 static CUSTOM_PROVIDERS_REGISTRY: OnceLock<RwLock<Vec<ProviderSpec>>> = OnceLock::new();
