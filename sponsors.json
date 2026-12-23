@@ -1,20 +1,21 @@
 {
-  "version": 1,
-  "updatedAtMs": 1735000000000,
+  "version": 2,
+  "updatedAtMs": 1766492100000,
   "sponsors": {
     "sectionTitle": "Sponsor",
     "disclaimer": "Informasi berikut disediakan oleh sponsor pihak ketiga, tidak berafiliasi dengan Diehao ID.",
     "items": [
       {
-        "id": "sponsor-contoh-1",
-        "enabled": false,
-        "title": "Nama Sponsor / Promo Anda",
-        "subtitle": "Deskripsi singkat promo Anda di sini",
-        "ctaLabel": "Kunjungi",
-        "targetUrl": "https://github.com/prodipaz/multi-agent-account-manager",
-        "bannerUrl": "",
-        "mobileBannerUrl": "",
-        "desktopBannerUrl": "",
+        "id": "shopee-promo-1",
+        "enabled": true,
+        "title": "Shopee Promo · Diskon s/d 90%",
+        "subtitle": "Gratis Ongkir · Cashback · Flash Sale",
+        "category": "Promo",
+        "ctaLabel": "Belanja Sekarang",
+        "targetUrl": "https://s.shopee.co.id/80FEbKKjHv",
+        "bannerUrl": "https://raw.githubusercontent.com/prodipaz/multi-agent-account-manager/main/public/sponsors/shopee-promo.jpg",
+        "mobileBannerUrl": "https://raw.githubusercontent.com/prodipaz/multi-agent-account-manager/main/public/sponsors/shopee-promo.jpg",
+        "desktopBannerUrl": "https://raw.githubusercontent.com/prodipaz/multi-agent-account-manager/main/public/sponsors/shopee-promo.jpg",
         "platforms": ["all"],
         "placements": ["sidebar", "mobile_mine", "proxy_pool", "drawer"]
       }
